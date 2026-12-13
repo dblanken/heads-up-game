@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Heads Up Party Game</title>
+<meta name="claude:search" content="A phone party game in the style of Heads Up or charades. Pick a themed word list such as instruments or animals, hold the phone sideways on your forehead, and friends give clues. Tilt down for a correct guess, tilt up to pass, with an optional countdown timer and a score summary. Also known as a forehead guessing game.">
+<style>
+:root{--bg:#10131c;--card:#1b2030;--ink:#f4f6fb;--mute:#97a0b8;--accent:#6c8cff;--good:#22c55e;--bad:#f59e0b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+.screen{position:fixed;inset:0;display:none;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.screen.on{display:flex}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<section id="setup" class="screen on">
+<style>
+#setup{flex-direction:column;overflow-y:auto;align-items:center}
+#setup .wrap{width:100%;max-width:560px;padding-bottom:24px}
+#setup h1{margin:8px 0 2px;font-size:28px}
+#setup p.sub{margin:0 0 16px;color:var(--mute);font-size:14px}
+#setup h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:18px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.chip{background:var(--card);padding:12px 10px;border-radius:12px;text-align:left;border:2px solid transparent;line-height:1.2}
+.chip small{display:block;color:var(--mute);font-size:11px;margin-top:3px}
+.chip.sel{border-color:var(--accent);background:#222a45}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{background:var(--card);padding:10px 14px;border-radius:999px;border:2px solid transparent}
+.seg button.sel{border-color:var(--accent);background:#222a45}
+textarea,#tName{width:100%;background:var(--card);color:var(--ink);border:2px solid #2b3350;border-radius:12px;padding:10px;font:inherit;margin-top:8px;user-select:text;-webkit-user-select:text}
+textarea{min-height:140px}
+#editor{background:#151a28;border-radius:14px;padding:12px;margin-top:10px}
+.btns2{display:flex;gap:8px;margin-top:10px}
+.btns2 button,#editTheme{background:var(--card);padding:10px 14px;border-radius:10px}
+.btns2 #tSave{background:var(--accent);color:#fff;font-weight:700}
+#tDelete{color:#f87171}
+#manage{margin-top:8px}
+#tMsg{color:#f59e0b;font-size:13px;margin-top:6px;min-height:16px}
+.chip.add{border:2px dashed #3a4468;background:transparent;color:var(--accent);font-weight:700}
+.row{display:flex;align-items:center;gap:10px;background:var(--card);padding:12px;border-radius:12px;font-size:14px}
+.row input{width:20px;height:20px}
+#start{width:100%;margin-top:20px;padding:16px;border-radius:14px;background:var(--accent);color:#fff;font-size:18px;font-weight:700}
+#status{margin-top:10px;color:var(--mute);font-size:13px;text-align:center;min-height:18px}
+.hidden{display:none!important}
+</style>
+<div class="wrap">
+  <h1>Heads Up</h1>
+  <p class="sub">Phone on forehead, screen facing out. Friends give clues. Tilt down = correct, tilt up = pass.</p>
+  <h2>Theme</h2>
+  <div class="grid" id="themes"></div>
+  <div id="manage" class="hidden"><button id="editTheme">Edit this theme</button></div>
+  <div id="editor" class="hidden">
+    <input id="tName" maxlength="30" placeholder="Theme name (for example: Family Inside Jokes)">
+    <textarea id="tWords" placeholder="Your words or phrases, one per line or separated by commas"></textarea>
+    <div class="btns2"><button id="tSave">Save theme</button><button id="tCancel">Cancel</button><button id="tDelete" class="hidden">Delete</button></div>
+    <div id="tMsg"></div>
+  </div>
+  <h2>Timer</h2>
+  <div class="seg" id="timers"></div>
+  <h2>Options</h2>
+  <label class="row"><input type="checkbox" id="flip"> Swap tilt direction (use if down and up feel backwards)</label>
+  <button id="start">Start</button>
+  <div id="status"></div>
+</div>
+</section>
+
+<section id="countdown" class="screen">
+<style>
+#countdown{align-items:center;justify-content:center;flex-direction:column;text-align:center}
+#cdnum{font-size:min(40vh,40vw);font-weight:800;line-height:1}
+#cdmsg{color:var(--mute);font-size:clamp(16px,3.5vw,22px);margin-top:10px}
+</style>
+<div id="cdnum">3</div>
+<div id="cdmsg">Put the phone on your forehead, screen facing out</div>
+</section>
+
+<section id="play" class="screen">
+<style>
+#play{flex-direction:column;align-items:center;justify-content:center;text-align:center;transition:background .15s}
+#play.good{background:var(--good)}
+#play.bad{background:var(--bad)}
+#bar{position:absolute;top:0;left:0;height:8px;background:var(--accent);width:100%;transition:width .1s linear}
+#bar.low{background:#ef4444}
+#hud{position:absolute;top:max(14px,env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));display:flex;justify-content:space-between;align-items:center;font-size:18px;font-weight:700;color:var(--mute)}
+#end{background:#2b3350;padding:8px 14px;border-radius:999px;font-size:14px;color:var(--ink)}
+#word{font-weight:800;line-height:1.05;padding:0 4vw;word-break:break-word}
+#flash{font-size:min(14vh,12vw);font-weight:800}
+#hint{position:absolute;bottom:max(12px,env(safe-area-inset-bottom));font-size:13px;color:var(--mute)}
+.tap{position:absolute;top:60px;bottom:40px;width:50%}
+#tapL{left:0}#tapR{right:0}
+#rotate{display:none;position:absolute;inset:0;background:rgba(16,19,28,.95);align-items:center;justify-content:center;font-size:20px;text-align:center;padding:30px;z-index:5}
+@media (orientation:portrait){#rotate.active{display:flex}}
+</style>
+<div id="bar"></div>
+<div id="hud"><span id="score">0</span><span id="clock"></span><button id="end">End</button></div>
+<div class="tap" id="tapL"></div><div class="tap" id="tapR"></div>
+<div id="word"></div>
+<div id="flash" class="hidden"></div>
+<div id="hint">Tilt down: correct. Tilt up: pass. Or tap the right or left half.</div>
+<div id="rotate">Turn your phone sideways (landscape), then hold it to your forehead.</div>
+</section>
+
+<section id="results" class="screen">
+<style>
+#results{flex-direction:column;align-items:center;overflow-y:auto}
+#results .wrap{width:100%;max-width:560px;padding-bottom:24px}
+#big{font-size:72px;font-weight:800;text-align:center;margin:10px 0 0}
+#best{text-align:center;color:var(--mute);margin-bottom:12px}
+.lists{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lists div{background:var(--card);border-radius:12px;padding:12px;font-size:14px}
+.lists h3{margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.lists ul{margin:0;padding-left:18px}
+.btns{display:flex;gap:10px;margin-top:16px}
+.btns button{flex:1;padding:14px;border-radius:12px;font-weight:700}
+#again{background:var(--accent);color:#fff}
+#back{background:var(--card)}
+</style>
+<div class="wrap">
+  <div id="big">0</div>
+  <div id="best"></div>
+  <div class="lists">
+    <div><h3 style="color:var(--good)">Correct</h3><ul id="okList"></ul></div>
+    <div><h3 style="color:var(--bad)">Passed</h3><ul id="passList"></ul></div>
+  </div>
+  <div class="btns"><button id="back">Change theme</button><button id="again">Play again</button></div>
+</div>
+</section>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const S=s=>s.split(",").map(x=>x.trim());
+const THEMES=[
+ {n:"Instruments",w:S("Drums,Guitar,Piano,Violin,Trumpet,Flute,Saxophone,Harp,Cello,Banjo,Tuba,Clarinet,Ukulele,Accordion,Bagpipes,Xylophone,Tambourine,Harmonica,Trombone,Bass guitar,Organ,Oboe,Maracas,Triangle,Cymbals,Mandolin,Keyboard,Kazoo,Bongos,Recorder")},
+ {n:"Animals",w:S("Elephant,Giraffe,Penguin,Kangaroo,Octopus,Flamingo,Hippo,Cheetah,Sloth,Gorilla,Dolphin,Owl,Camel,Zebra,Koala,Peacock,Squirrel,Crocodile,Panda,Turtle,Bat,Lobster,Moose,Hedgehog,Parrot,Skunk,Raccoon,Rhino,Seal,Bumblebee")},
+ {n:"Foods",w:S("Pizza,Tacos,Spaghetti,Pancakes,Popcorn,Hamburger,Ice cream,Waffles,Sushi,Cupcake,Pretzel,Nachos,Lasagna,Burrito,Donut,Cheeseburger,Meatballs,Grilled cheese,Apple pie,Cereal,Hot dog,French fries,Chicken nuggets,Cinnamon roll,S'mores,Mac and cheese,Smoothie,Peanut butter,Watermelon,Pineapple")},
+ {n:"Sports",w:S("Soccer,Basketball,Karate,Gymnastics,Swimming,Baseball,Tennis,Golf,Volleyball,Hockey,Archery,Bowling,Skiing,Surfing,Fencing,Wrestling,Skateboarding,Rowing,Cycling,Boxing,Rugby,Lacrosse,Diving,Badminton,Cricket,Ping pong,Dodgeball,Snowboarding,Rock climbing,Track and field")},
+ {n:"Jobs",w:S("Doctor,Firefighter,Teacher,Pilot,Chef,Farmer,Dentist,Plumber,Astronaut,Mail carrier,Librarian,Mechanic,Nurse,Police officer,Carpenter,Veterinarian,Photographer,Magician,Lifeguard,Barista,Baker,Electrician,Artist,Painter,Singer,Bus driver,Zookeeper,Scientist,Judge,Clown")},
+ {n:"Around the House",w:S("Refrigerator,Toaster,Couch,Bathtub,Vacuum,Doorbell,Microwave,Pillow,Ceiling fan,Dishwasher,Bookshelf,Lamp,Curtains,Washing machine,Fireplace,Garage door,Toothbrush,Mailbox,Remote control,Broom,Blender,Clothes hanger,Staircase,Window,Mirror,Alarm clock,Coffee maker,Doormat,Light switch,Thermostat")},
+ {n:"Bible People",w:S("Noah,Moses,David,Goliath,Esther,Jonah,Daniel,Ruth,Samson,Mary,Joseph,Paul,Peter,Abraham,Sarah,Joshua,Elijah,Gideon,Miriam,Solomon,Zacchaeus,Lazarus,Martha,Timothy,Eve,Adam,Isaac,Jacob,John the Baptist,Mary Magdalene")},
+ {n:"Countries",w:S("Japan,Brazil,Egypt,Canada,Italy,Australia,Mexico,India,Kenya,Norway,Greece,Peru,Ireland,Thailand,Iceland,Spain,Argentina,New Zealand,Switzerland,Morocco,South Africa,Vietnam,Jamaica,Germany,Portugal,Sweden,Chile,Cuba,Turkey,Philippines")},
+ {n:"Hobbies",w:S("Knitting,Sewing,Gardening,Fishing,Camping,Painting,Baking,Hiking,Birdwatching,Woodworking,Scrapbooking,Gaming,Origami,Juggling,Journaling,Jewelry making,Pottery,Kite flying,Puzzles,Stargazing,Geocaching,Cross stitch,Magic tricks,Board games,Skating,Drumming,Photography,Calligraphy,Collecting stamps,Karaoke")}
+];
+let customs=[];
+try{const c=JSON.parse(localStorage.getItem("hu-custom")||"[]");if(Array.isArray(c))customs=c.filter(x=>x&&typeof x.n==="string"&&Array.isArray(x.w))}catch(e){}
+function saveCustoms(){try{localStorage.setItem("hu-custom",JSON.stringify(customs))}catch(e){}}
+function all(){return THEMES.concat(customs.map(c=>({n:c.n,w:c.w,custom:true})))}
+let editing=-1;
+const TIMERS=[{l:"No timer",s:0},{l:"30s",s:30},{l:"60s",s:60},{l:"90s",s:90},{l:"2 min",s:120}];
+let themeIdx=0,timerSecs=60,flip=false;
+let deck=[],ok=[],passed=[],cur="",state="setup",armed=false,locked=false,deadline=0,tick=null,tiltSeen=false,motionOn=false,actx=null;
+
+try{const p=JSON.parse(localStorage.getItem("hu-settings")||"{}");
+ if(Number.isInteger(p.t)&&all()[p.t])themeIdx=p.t; if(typeof p.s==="number")timerSecs=p.s; flip=!!p.f;}catch(e){}
+function saveSettings(){try{localStorage.setItem("hu-settings",JSON.stringify({t:themeIdx,s:timerSecs,f:flip}))}catch(e){}}
+
+function show(id){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id===id));state=id}
+
+/* setup */
+function buildSetup(){
+ $("themes").innerHTML="";
+ const list=all();if(themeIdx>=list.length)themeIdx=0;
+ list.forEach((t,i)=>{const b=document.createElement("button");b.className="chip"+(i===themeIdx?" sel":"");
+  const nm=document.createElement("span");nm.textContent=t.n;const sm=document.createElement("small");
+  sm.textContent=t.w.length+" words"+(t.custom?" (yours)":"");b.append(nm,sm);
+  b.onclick=()=>{themeIdx=i;saveSettings();$("editor").classList.add("hidden");buildSetup()};$("themes").appendChild(b)});
+ const add=document.createElement("button");add.className="chip add";add.textContent="+ New theme";
+ add.onclick=()=>openEditor(-1);$("themes").appendChild(add);
+ $("manage").classList.toggle("hidden",!list[themeIdx].custom||!$("editor").classList.contains("hidden"));
+ $("timers").innerHTML="";
+ TIMERS.forEach(t=>{const b=document.createElement("button");b.textContent=t.l;b.className=t.s===timerSecs?"sel":"";
+  b.onclick=()=>{timerSecs=t.s;saveSettings();buildSetup()};$("timers").appendChild(b)});
+ $("flip").checked=flip;
+}
+$("flip").onchange=e=>{flip=e.target.checked;saveSettings()};
+
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function words(){return all()[themeIdx].w}
+function parseWords(s){const seen=new Set(),out=[];
+ s.split(/[\n,]/).map(x=>x.trim()).filter(Boolean).forEach(x=>{const k=x.toLowerCase();if(!seen.has(k)){seen.add(k);out.push(x)}});return out}
+function openEditor(idx){
+ editing=idx;const c=idx>=0?customs[idx]:null;
+ $("tName").value=c?c.n:"";$("tWords").value=c?c.w.join("\n"):"";$("tMsg").textContent="";
+ $("tDelete").classList.toggle("hidden",idx<0);
+ $("editor").classList.remove("hidden");$("manage").classList.add("hidden");$("tName").focus();
+}
+$("editTheme").onclick=()=>{const i=themeIdx-THEMES.length;if(i>=0)openEditor(i)};
+$("tCancel").onclick=()=>{$("editor").classList.add("hidden");buildSetup()};
+$("tSave").onclick=()=>{
+ const n=$("tName").value.trim(),w=parseWords($("tWords").value);
+ if(!n){$("tMsg").textContent="Give your theme a name.";return}
+ if(w.length<3){$("tMsg").textContent="Add at least 3 words or phrases.";return}
+ if(all().some((t,i)=>t.n.toLowerCase()===n.toLowerCase()&&i!==(editing>=0?THEMES.length+editing:-1))){$("tMsg").textContent="A theme with that name already exists.";return}
+ if(editing>=0)customs[editing]={n,w};else{customs.push({n,w});editing=customs.length-1}
+ saveCustoms();themeIdx=THEMES.length+editing;saveSettings();
+ $("editor").classList.add("hidden");buildSetup();
+};
+$("tDelete").onclick=()=>{
+ if(editing<0)return;customs.splice(editing,1);saveCustoms();themeIdx=0;saveSettings();
+ $("editor").classList.add("hidden");buildSetup();
+};
+
+/* sensors */
+function onMotion(e){
+ const a=e.accelerationIncludingGravity;if(!a||a.z==null)return;
+ tiltSeen=true;
+ if(state!=="play"||locked)return;
+ const z=a.z*(flip?-1:1);
+ if(Math.abs(z)<3.5){armed=true;return}
+ if(!armed)return;
+ if(z<-6){armed=false;answer(true)}else if(z>6){armed=false;answer(false)}
+}
+async function enableMotion(){
+ if(motionOn)return;
+ try{
+  if(typeof DeviceMotionEvent!=="undefined"&&typeof DeviceMotionEvent.requestPermission==="function"){
+   const r=await DeviceMotionEvent.requestPermission();if(r!=="granted")return}
+  window.addEventListener("devicemotion",onMotion);motionOn=true;
+ }catch(e){}
+}
+function beep(f,d){try{if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
+ const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;o.connect(g);g.connect(actx.destination);
+ g.gain.setValueAtTime(.15,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);o.start();o.stop(actx.currentTime+d)}catch(e){}}
+function buzz(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
+
+/* game */
+$("start").onclick=async()=>{
+ const w=words();
+ if(!$("editor").classList.contains("hidden")){$("status").textContent="Save or cancel your new theme first.";return}
+ if(w.length<3){$("status").textContent="This theme needs at least 3 words.";return}
+ try{actx=actx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
+ await enableMotion();
+ try{if(screen.orientation&&screen.orientation.lock)screen.orientation.lock("landscape").catch(()=>{})}catch(e){}
+ deck=shuffle(w);ok=[];passed=[];$("score").textContent="0";
+ runCountdown();
+};
+function runCountdown(){
+ show("countdown");$("rotate").classList.add("active");
+ let n=3;$("cdnum").textContent=n;
+ const iv=setInterval(()=>{n--;if(n<=0){clearInterval(iv);startPlay();return}$("cdnum").textContent=n;beep(520,.1)},1000);
+ beep(520,.1);
+}
+function startPlay(){
+ show("play");$("rotate").classList.add("active");
+ beep(880,.25);locked=false;armed=false;
+ if(timerSecs){deadline=Date.now()+timerSecs*1000;$("bar").style.display="";tick=setInterval(updateClock,100);updateClock()}
+ else{$("bar").style.display="none";$("clock").textContent=""}
+ nextWord();
+}
+function updateClock(){
+ const left=Math.max(0,deadline-Date.now());
+ $("clock").textContent=Math.ceil(left/1000)+"s";
+ $("bar").style.width=(left/(timerSecs*1000)*100)+"%";
+ $("bar").classList.toggle("low",left<10000);
+ if(left<=0)finish();
+}
+function nextWord(){
+ if(!deck.length){finish();return}
+ cur=deck.pop();const el=$("word");el.textContent=cur;
+ const h=innerHeight,w=innerWidth,parts=cur.split(/\s+/),longest=Math.max(...parts.map(p=>p.length));
+ const cap=parts.length>1?h*.24:h*.34;
+ el.style.fontSize=Math.max(24,Math.min(cap,(w*.9)/(longest*.62)))+"px";
+ el.classList.remove("hidden");$("flash").classList.add("hidden");
+ $("play").classList.remove("good","bad");
+}
+function answer(good){
+ if(state!=="play"||locked)return;
+ locked=true;
+ (good?ok:passed).push(cur);
+ $("score").textContent=ok.length;
+ $("word").classList.add("hidden");
+ const f=$("flash");f.textContent=good?"Correct!":"Pass";f.classList.remove("hidden");
+ $("play").classList.add(good?"good":"bad");
+ beep(good?880:300,.2);buzz(good?60:[30,40,30]);
+ setTimeout(()=>{if(state!=="play")return;locked=false;armed=false;nextWord()},650);
+}
+function finish(){
+ if(state!=="play")return;
+ clearInterval(tick);tick=null;locked=true;beep(300,.5);buzz(200);
+ show("results");$("rotate").classList.remove("active");
+ $("big").textContent=ok.length;
+ const key="hu-best-"+all()[themeIdx].n;let best=0;
+ try{best=+localStorage.getItem(key)||0;if(ok.length>best){localStorage.setItem(key,ok.length);}}catch(e){}
+ $("best").textContent=ok.length>best?"New best for this theme!":"Best for this theme: "+best;
+ const fill=(id,arr)=>{$(id).innerHTML="";(arr.length?arr:["None"]).forEach(x=>{const li=document.createElement("li");li.textContent=x;$(id).appendChild(li)})};
+ fill("okList",ok);fill("passList",passed);
+}
+$("end").onclick=e=>{e.stopPropagation();finish()};
+$("tapR").onclick=()=>answer(true);
+$("tapL").onclick=()=>answer(false);
+$("again").onclick=()=>{deck=shuffle(words());ok=[];passed=[];$("score").textContent="0";runCountdown()};
+$("back").onclick=()=>{buildSetup();show("setup")};
+
+setInterval(()=>{ if(state==="setup"){
+ $("status").textContent=tiltSeen?"Tilt sensor working.":(motionOn?"Waiting for tilt sensor...":"Tilt sensor starts when you tap Start. If it is blocked, tap the right half for correct and the left half to pass.")}},800);
+buildSetup();
+})();
+</script>
+</body>
+</html>
